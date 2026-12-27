@@ -1,0 +1,6 @@
+{
+  "name": "DukaVault",
+  "description": "Offline-first mobile retail POS, inventory manager, customer credit ledger, and WhatsApp mini-catalog for small shops.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
