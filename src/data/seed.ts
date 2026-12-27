@@ -2,13 +2,18 @@ import type { DukaVaultState, Product, Sale, CreditAccount, ShopSettings } from 
 import { getFutureDateISO } from '../utils/format';
 
 export const DEFAULT_SETTINGS: ShopSettings = {
-  shopName: 'Kora Goods & Studio',
-  ownerName: 'Sarah Namukasa',
-  whatsappNumber: '256772410890',
-  location: 'Kisementi, Kampala',
-  tagline: 'Curated footwear, bags, skincare & everyday tech. Fast boda delivery in Kampala.',
+  shopName: 'My Shop',
+  ownerName: '',
+  whatsappNumber: '',
+  location: '',
+  tagline: '',
+  categories: [],
+  publicShopSlug: '',
+  onboardingCompleted: false,
+  lowStockNotifications: true,
+  creditDueNotifications: true,
   simulateOffline: false,
-  lastSyncedAt: new Date().toISOString(),
+  lastSyncedAt: null,
 };
 
 export function createSeedData(): DukaVaultState {
@@ -289,6 +294,14 @@ export function createSeedData(): DukaVaultState {
     deletedProductIds: [],
     settings: {
       ...DEFAULT_SETTINGS,
+      shopName: 'Kora Goods & Studio',
+      ownerName: 'Sarah Namukasa',
+      whatsappNumber: '256772410890',
+      location: 'Kisementi, Kampala',
+      tagline: 'Curated footwear, bags, skincare & everyday tech. Fast boda delivery in Kampala.',
+      categories: Array.from(new Set(products.map((product) => product.category))),
+      publicShopSlug: 'kora-goods-demo',
+      onboardingCompleted: true,
       lastSyncedAt: new Date(now).toISOString(),
     },
   };

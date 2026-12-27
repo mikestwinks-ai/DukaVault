@@ -26,3 +26,13 @@ export function resolveApiUrl(path: string): string {
 
   return path;
 }
+
+/** Resolves the public web origin used for shareable merchant catalog links. */
+export function resolvePublicWebUrl(): string | null {
+  const configured = (import.meta.env.VITE_PUBLIC_WEB_URL as string | undefined)?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  if (!Capacitor.isNativePlatform()) return window.location.origin;
+
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+  return apiBase ? apiBase.replace(/\/+$/, '') : null;
+}

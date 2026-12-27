@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { AppLauncher } from '@capacitor/app-launcher';
 import { Capacitor } from '@capacitor/core';
+import { resolvePublicWebUrl } from './apiBase';
 
 /**
  * Click handler for links that must leave the app (WhatsApp). On the web the
@@ -14,9 +15,8 @@ export function openExternalLink(event: MouseEvent<HTMLAnchorElement>): void {
 }
 
 /** Public web address of the catalog, or null if a native build has none configured. */
-export function publicShopUrl(): string | null {
-  const base = Capacitor.isNativePlatform()
-    ? (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim()
-    : window.location.origin;
-  return base ? `${base.replace(/\/+$/, '')}/shop` : null;
+export function publicShopUrl(merchantId: string): string | null {
+  if (!merchantId.trim()) return null;
+  const base = resolvePublicWebUrl();
+  return base ? `${base}/shop/${encodeURIComponent(merchantId)}` : null;
 }

@@ -5,10 +5,6 @@ import type { Product, ProductCategory } from '../types/store';
 import { formatUGX } from '../utils/format';
 import { ProductImage } from './ProductImage';
 
-const CATEGORIES: ProductCategory[] = [
-  'Footwear', 'Bags', 'Electronics', 'Skincare', 'Accessories', 'Apparel', 'Other',
-];
-
 interface ProductFormState {
   id?: string;
   name: string;
@@ -56,8 +52,13 @@ interface ProductFormModalProps {
 }
 
 export const ProductFormModal: React.FC<ProductFormModalProps> = ({ product, onClose }) => {
-  const { saveProduct, deleteProduct } = useStore();
-  const [form, setForm] = useState<ProductFormState>(() => toFormState(product));
+  const { state, saveProduct, deleteProduct } = useStore();
+  const categories = Array.from(
+    new Set([...state.settings.categories, ...(product ? [product.category] : [])])
+  );
+  const [form, setForm] = useState<ProductFormState>(() =>
+    product ? toFormState(product) : { ...EMPTY_FORM, category: categories[0] ?? 'General' }
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formProfit = (Number(form.sellingPrice) || 0) - (Number(form.costPrice) || 0);
@@ -201,7 +202,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({ product, onC
                     }
                     className="w-full min-h-[44px] rounded-xl bg-[#0F172A] border border-slate-700 focus:border-emerald-500 focus:outline-none px-3 text-sm text-slate-100"
                   >
-                    {CATEGORIES.map((c) => (
+                    {categories.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import type { DukaVaultState, ShopSettings, SyncQueueItem } from '../types/store';
-import { createSeedData, DEFAULT_SETTINGS } from '../data/seed';
+import { DEFAULT_SETTINGS } from '../data/seed';
 import { db } from './database';
 import { readLegacyState } from './legacy';
 
@@ -26,13 +26,23 @@ async function readState(): Promise<DukaVaultState | null> {
     ((order?.value as string[] | undefined) ?? []).map((id, index) => [id, index])
   );
 
+  const savedSettings = settings.value as Partial<ShopSettings>;
+  const categories =
+    savedSettings.categories ??
+    Array.from(new Set(products.map((product) => product.category).filter(Boolean)));
+
   return {
     products: products.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0)),
     sales: sales.sort(byNewest),
     credits: credits.sort(byNewest),
     syncQueue: (queue?.value as SyncQueueItem[] | undefined) ?? [],
     deletedProductIds: (deleted?.value as string[] | undefined) ?? [],
-    settings: { ...DEFAULT_SETTINGS, ...(settings.value as Partial<ShopSettings>) },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...savedSettings,
+      categories,
+      onboardingCompleted: savedSettings.onboardingCompleted ?? products.length > 0,
+    },
   };
 }
 
@@ -63,15 +73,40 @@ async function writeState(before: DukaVaultState | null, after: DukaVaultState):
 }
 
 /**
- * Loads the shop. On first run, imports data from earlier builds; seeds demo
- * data only when there is none. Throws on read failure so that real data is
- * never overwritten by a seed.
+ * Loads the shop. On first run, imports legacy data when present and otherwise
+ * creates a blank local shop. Demo data is only loaded by an explicit reset.
  */
 export async function loadStoreState(): Promise<DukaVaultState> {
   const existing = await db.transaction('r', TABLES, readState);
-  if (existing) return existing;
+  if (existing) {
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(existing.settings.publicShopSlug)) return existing;
+    return db.transaction('rw', TABLES, async () => {
+      const current = await readState();
+      if (!current) throw new Error('Shop data disappeared while loading.');
+      if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(current.settings.publicShopSlug)) return current;
+      const shopNameSlug =
+        current.settings.shopName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') ||
+        'shop';
+      const migrated = {
+        ...current,
+        settings: {
+          ...current.settings,
+          publicShopSlug: `${shopNameSlug}-${Math.random().toString(36).slice(2, 7)}`,
+        },
+      };
+      await writeState(current, migrated);
+      return migrated;
+    });
+  }
 
-  const initial = (await readLegacyState()) ?? createSeedData();
+  const initial = (await readLegacyState()) ?? {
+    products: [],
+    sales: [],
+    credits: [],
+    syncQueue: [],
+    deletedProductIds: [],
+    settings: DEFAULT_SETTINGS,
+  };
 
   return db.transaction('rw', TABLES, async () => {
     // Another tab may have initialised the database while we were reading.

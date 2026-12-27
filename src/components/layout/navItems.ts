@@ -1,4 +1,4 @@
-import { BookOpenCheck, LayoutDashboard, Package, Store, Zap } from 'lucide-react';
+import { BookOpenCheck, FileBarChart, LayoutDashboard, Package, Store, Zap } from 'lucide-react';
 import type { AppTab } from '../../types/store';
 
 export interface NavProps {
@@ -17,4 +17,5 @@ export const NAV_ITEMS: Array<{
   { id: 'pos', label: 'Quick Sale', shortLabel: 'Sale', icon: Zap },
   { id: 'credit', label: 'Credit Book', shortLabel: 'Credit', icon: BookOpenCheck },
   { id: 'catalog', label: 'Catalog', shortLabel: 'Catalog', icon: Store },
+  { id: 'reports', label: 'Reports', shortLabel: 'Reports', icon: FileBarChart },
 ];

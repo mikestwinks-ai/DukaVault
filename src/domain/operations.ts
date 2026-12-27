@@ -215,3 +215,21 @@ export function applySettings(
       : state.syncQueue,
   };
 }
+
+export function applyCategoryChange(
+  state: DukaVaultState,
+  categories: string[],
+  renamedCategory?: { from: string; to: string }
+): DukaVaultState {
+  const products = renamedCategory
+    ? state.products.map((product) =>
+        product.category === renamedCategory.from
+          ? { ...product, category: renamedCategory.to, updatedAt: new Date().toISOString() }
+          : product
+      )
+    : state.products;
+  return applySettings(
+    { ...state, products },
+    { categories: Array.from(new Set(categories.map((category) => category.trim()).filter(Boolean))) }
+  );
+}

@@ -1,11 +1,4 @@
-export type ProductCategory =
-  | 'Footwear'
-  | 'Bags'
-  | 'Electronics'
-  | 'Skincare'
-  | 'Accessories'
-  | 'Apparel'
-  | 'Other';
+export type ProductCategory = string;
 
 export type PaymentMethod = 'Cash' | 'MTN MoMo' | 'Airtel Money' | 'Credit';
 
@@ -17,6 +10,7 @@ export type AppTab =
   | 'pos'
   | 'credit'
   | 'catalog'
+  | 'reports'
   | 'settings';
 
 export interface Product {
@@ -107,6 +101,11 @@ export interface ShopSettings {
   whatsappNumber: string; // e.g. 256772123456
   location: string;
   tagline: string;
+  categories: ProductCategory[];
+  publicShopSlug: string;
+  onboardingCompleted: boolean;
+  lowStockNotifications: boolean;
+  creditDueNotifications: boolean;
   simulateOffline: boolean;
   lastSyncedAt: string | null;
 }

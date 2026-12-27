@@ -58,6 +58,15 @@ const config: CapacitorConfig = {
       splashFullScreen: false,
       splashImmersive: false,
     },
+    GoogleAuth: {
+      scopes: ['profile', 'email'],
+      ...(process.env.VITE_GOOGLE_CLIENT_ID
+        ? { clientId: process.env.VITE_GOOGLE_CLIENT_ID }
+        : {}),
+      ...(process.env.GOOGLE_SERVER_CLIENT_ID
+        ? { serverClientId: process.env.GOOGLE_SERVER_CLIENT_ID }
+        : {}),
+    },
   },
 };
 

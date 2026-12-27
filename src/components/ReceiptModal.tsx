@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { X, MessageCircle, Copy, Check, CheckCircle2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { X, MessageCircle, Copy, Check, CheckCircle2, ImageDown } from 'lucide-react';
+import { toPng } from 'html-to-image';
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
+import { Directory, Filesystem } from '@capacitor/filesystem';
 import { openExternalLink } from '../lib/external';
 import { useStore } from '../context/StoreContext';
 import type { Sale } from '../types/store';
@@ -11,7 +15,6 @@ import {
   formatTime,
   formatUGX,
 } from '../utils/format';
-import { PaymentBadge } from './PaymentBadge';
 
 interface ReceiptModalProps {
   sale: Sale | null;
@@ -21,6 +24,8 @@ interface ReceiptModalProps {
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, onClose }) => {
   const { state, showToast } = useStore();
   const [copied, setCopied] = useState(false);
+  const [sharingImage, setSharingImage] = useState(false);
+  const receiptRef = useRef<HTMLDivElement | null>(null);
 
   if (!sale) return null;
 
@@ -33,6 +38,57 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, onClose }) => 
       setCopied(true);
       showToast('Receipt copied to clipboard', 'emerald');
       window.setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleShareImage = async () => {
+    if (!receiptRef.current) return;
+    setSharingImage(true);
+    try {
+      const dataUrl = await toPng(receiptRef.current, {
+        backgroundColor: '#ffffff',
+        pixelRatio: 3,
+        cacheBust: true,
+      });
+      const fileName = `dukavault-${sale.receiptNo.toLowerCase()}.png`;
+      if (Capacitor.isNativePlatform()) {
+        const base64 = dataUrl.split(',')[1];
+        const { uri } = await Filesystem.writeFile({
+          path: fileName,
+          data: base64,
+          directory: Directory.Cache,
+          recursive: true,
+        });
+        await Share.share({
+          title: `Receipt ${sale.receiptNo}`,
+          text: `${state.settings.shopName} · ${formatUGX(sale.totalAmount)}`,
+          files: [uri],
+          dialogTitle: 'Share receipt',
+        });
+      } else {
+        const response = await fetch(dataUrl);
+        const blob = await response.blob();
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          await navigator.share({
+            title: `Receipt ${sale.receiptNo}`,
+            text: `${state.settings.shopName} · ${formatUGX(sale.totalAmount)}`,
+            files: [file],
+          });
+        } else {
+          const link = document.createElement('a');
+          link.download = fileName;
+          link.href = dataUrl;
+          link.click();
+          showToast('Receipt image downloaded', 'emerald');
+        }
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      console.error('Could not create or share receipt image:', error);
+      showToast('Could not share the receipt image. Try again.', 'rose');
+    } finally {
+      setSharingImage(false);
     }
   };
 
@@ -68,56 +124,66 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, onClose }) => 
           </button>
         </div>
 
-        {/* Printable-style Dark Receipt Body */}
+        {/* Thermal paper receipt; the captured element is intentionally independent of the dark app shell. */}
         <div className="p-5 space-y-4">
-          <div className="rounded-xl bg-[#0F172A] border border-dashed border-slate-700 p-4 space-y-3">
-            <div className="text-center pb-3 border-b border-slate-800">
-              <p className="text-sm font-bold text-slate-100">{state.settings.shopName}</p>
-              <p className="text-xs text-slate-400 mt-0.5">{state.settings.location}</p>
+          <div
+            ref={receiptRef}
+            className="receipt-paper relative mx-auto w-full max-w-sm bg-white px-6 py-8 text-black shadow-lg"
+            style={{ fontFamily: '"Courier New", Courier, monospace' }}
+          >
+            <div className="text-center pb-4 border-b border-dashed border-slate-400">
+              <p className="text-xl font-black uppercase tracking-wide">{state.settings.shopName}</p>
+              {state.settings.location && <p className="mt-1 text-xs">{state.settings.location}</p>}
+              {state.settings.whatsappNumber && (
+                <p className="text-xs">Tel: {state.settings.whatsappNumber}</p>
+              )}
+              <p className="mt-3 text-xs font-bold">SALES RECEIPT</p>
+              <p className="text-xs">Receipt: {sale.receiptNo}</p>
+              <p className="text-xs">{formatShortDate(sale.createdAt)} · {formatTime(sale.createdAt)}</p>
             </div>
 
-            <div className="space-y-2">
+            <div className="py-4 space-y-3">
               {sale.items.map((item) => (
                 <div
                   key={`${item.productId}-${item.name}`}
-                  className="flex items-start justify-between gap-3 text-sm"
+                  className="flex items-start justify-between gap-3 text-xs"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-slate-100 font-medium leading-snug">{item.name}</p>
-                    <p className="text-xs text-slate-400 font-mono tabular-nums">
+                    <p className="font-bold leading-snug">{item.name}</p>
+                    <p className="text-xs tabular-nums">
                       {item.quantity} × {formatUGX(item.unitPrice)}
                     </p>
                   </div>
-                  <span className="font-mono tabular-nums text-slate-100 font-semibold shrink-0">
+                  <span className="tabular-nums font-bold shrink-0">
                     {formatUGX(item.unitPrice * item.quantity)}
                   </span>
                 </div>
               ))}
             </div>
 
-            <div className="pt-3 border-t border-slate-800 space-y-2">
+            <div className="pt-3 border-t border-dashed border-slate-400 space-y-2">
               <div className="flex items-baseline justify-between">
-                <span className="text-sm font-semibold text-slate-300">{sale.paymentMethod === 'Credit' ? 'Total on Credit' : 'Total Paid'}</span>
-                <span className="font-mono tabular-nums text-xl font-bold text-emerald-400">
+                <span className="text-sm font-bold">{sale.paymentMethod === 'Credit' ? 'TOTAL ON CREDIT' : 'TOTAL PAID'}</span>
+                <span className="tabular-nums text-lg font-black">
                   {formatUGX(sale.totalAmount)}
                 </span>
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs text-slate-400">Payment Method</span>
-                <PaymentBadge method={sale.paymentMethod} compact />
-              </div>
-              {sale.customerName && (
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Customer</span>
-                  <span className="text-slate-200 font-medium">{sale.customerName}</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Shop Profit (Private)</span>
-                <span className="font-mono tabular-nums text-emerald-300">
-                  +{formatUGX(sale.profit)}
+              <div className="flex items-center justify-between pt-1 text-xs">
+                <span>Payment</span>
+                <span className="rounded border border-black px-2 py-0.5 font-bold uppercase">
+                  {sale.paymentMethod}
                 </span>
               </div>
+              {sale.customerName && (
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span>Customer</span>
+                  <span className="font-bold text-right">{sale.customerName}</span>
+                </div>
+              )}
+            </div>
+            <div className="pt-5 text-center border-t border-dashed border-slate-400 mt-4">
+              <p className="text-xs font-bold">THANK YOU FOR SHOPPING WITH US</p>
+              <p className="mt-2 text-[10px] text-slate-600">Powered by DukaVault</p>
             </div>
           </div>
 
@@ -141,6 +207,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, onClose }) => 
               <span>WhatsApp</span>
             </a>
           </div>
+          <button
+            type="button"
+            onClick={() => void handleShareImage()}
+            disabled={sharingImage}
+            className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 border border-slate-700 text-slate-100 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <ImageDown className="w-4 h-4 text-emerald-400" />
+            <span>{sharingImage ? 'Preparing image...' : 'Share Receipt Image'}</span>
+          </button>
           <p className="text-center text-[11px] text-slate-500">
             Saved locally on this device{sale.synced ? ' · Synced' : ' · Pending sync'}
           </p>

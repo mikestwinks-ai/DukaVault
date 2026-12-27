@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth';
 import type { DukaVaultState } from '../types/store';
 import { applyPushResult, mergeCloudWithLocal, type CloudDataSnapshot } from '../domain/sync';
-import { auth, authFetch, logOut, signInWithGoogle } from '../lib/firebase';
+import {
+  auth,
+  authFetch,
+  createEmailAccount,
+  logOut,
+  requestPasswordReset,
+  signInWithEmail,
+  signInWithGoogle,
+} from '../lib/firebase';
+import { fetchOwnedPublicShopSettings, publishPublicShop } from '../lib/publicShops';
 import type { ToastMessage } from './useToasts';
 
 interface CloudSyncOptions {
@@ -30,6 +39,7 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
   const syncDebounceRef = useRef<number | null>(null);
   const scheduleRef = useRef<() => void>(() => {});
   const bootstrappedUidRef = useRef<string | null>(null);
+  const completedBootstrapUidRef = useRef<string | null>(null);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -38,11 +48,17 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
       setAuthLoading(false);
       if (!user) {
         bootstrappedUidRef.current = null;
+        completedBootstrapUidRef.current = null;
         setSyncError(null);
       }
     });
+    void getRedirectResult(auth).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : 'Google sign-in failed.';
+      setSyncError(message);
+      showToast(message, 'rose');
+    });
     return () => unsubscribe();
-  }, []);
+  }, [showToast]);
 
   // Push local snapshot to Cloud SQL
   const syncNow = useCallback(
@@ -146,6 +162,30 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
         if (cancelled) return;
 
         const cloud = payload.data;
+        try {
+          const publicShop = await fetchOwnedPublicShopSettings(authUser.uid);
+          if (publicShop && !cancelled) {
+            await commit((local) => {
+              const hasLocalSettings = local.syncQueue.some((item) => item.type === 'SETTINGS_UPDATED');
+              return {
+                ...local,
+                settings: {
+                  ...local.settings,
+                  categories: hasLocalSettings ? local.settings.categories : publicShop.categories,
+                  publicShopSlug: hasLocalSettings
+                    ? local.settings.publicShopSlug
+                    : publicShop.slug,
+                  onboardingCompleted: true,
+                },
+              };
+            });
+          }
+        } catch (error) {
+          if (!cancelled) {
+            console.error('Could not load the public shop profile:', error);
+            setSyncError('Public shop details could not be loaded; cloud backup will continue.');
+          }
+        }
         const cloudIsEmpty =
           cloud.products.length === 0 &&
           cloud.sales.length === 0 &&
@@ -164,6 +204,7 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
             showToast('Cloud account connected · Up to date', 'emerald');
           }
         }
+        completedBootstrapUidRef.current = authUser.uid;
       } catch (error) {
         if (cancelled) return;
         bootstrappedUidRef.current = null;
@@ -200,6 +241,52 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
     }
   }, [isOnline, isHydrated, authUser, syncNow, showToast]);
 
+  const publicCatalogSnapshot = JSON.stringify({
+    shop: {
+      name: state.settings.shopName,
+      location: state.settings.location,
+      tagline: state.settings.tagline,
+      whatsappNumber: state.settings.whatsappNumber,
+      categories: state.settings.categories,
+      slug: state.settings.publicShopSlug,
+    },
+    products: state.products,
+  });
+  const publishedSnapshotRef = useRef('');
+  const publicationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (
+      !isHydrated ||
+      !isOnline ||
+      !authUser ||
+      completedBootstrapUidRef.current !== authUser.uid ||
+      !state.settings.onboardingCompleted ||
+      !state.settings.publicShopSlug
+    ) return;
+    const publicationKey = `${authUser.uid}:${publicCatalogSnapshot}`;
+    if (publishedSnapshotRef.current === publicationKey) return;
+    let cancelled = false;
+    const publication = publicationQueueRef.current
+      .catch(() => {})
+      .then(async () => {
+        if (cancelled || publishedSnapshotRef.current === publicationKey) return;
+        try {
+          await publishPublicShop(state, authUser.uid);
+          if (!cancelled) publishedSnapshotRef.current = publicationKey;
+        } catch (error) {
+          if (cancelled) return;
+          const message =
+            error instanceof Error ? error.message : 'Could not publish the public catalog.';
+          setSyncError(message);
+          console.error('Public catalog publish failed:', error);
+        }
+      });
+    publicationQueueRef.current = publication;
+    return () => {
+      cancelled = true;
+    };
+  }, [isHydrated, isOnline, authUser, state, publicCatalogSnapshot]);
+
   const signIn = useCallback(async () => {
     try {
       setSyncError(null);
@@ -211,6 +298,18 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
       showToast('Sign-in cancelled', 'amber');
     }
   }, [showToast]);
+
+  const signInEmail = useCallback(async (email: string, password: string) => {
+    await signInWithEmail(email, password);
+  }, []);
+
+  const signUpEmail = useCallback(async (email: string, password: string) => {
+    await createEmailAccount(email, password);
+  }, []);
+
+  const resetEmailPassword = useCallback(async (email: string) => {
+    await requestPasswordReset(email);
+  }, []);
 
   const signOutAccount = useCallback(async () => {
     try {
@@ -229,6 +328,9 @@ export function useCloudSync({ state, isHydrated, isOnline, commit, showToast }:
     syncNow,
     scheduleAutoSync,
     signIn,
+    signInEmail,
+    signUpEmail,
+    resetEmailPassword,
     signOutAccount,
   };
 }

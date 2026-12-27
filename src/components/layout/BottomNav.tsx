@@ -7,7 +7,7 @@ export const BottomNav: React.FC<NavProps> = ({ activeTab, onNavigate }) => {
         aria-label="Primary navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0B1222]/95 backdrop-blur-md border-t border-slate-800 pb-safe"
       >
-        <div className="grid grid-cols-5 h-16 items-center">
+        <div className="grid grid-cols-6 h-16 items-center">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;

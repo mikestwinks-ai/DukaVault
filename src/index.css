@@ -83,6 +83,26 @@
   scrollbar-width: none;
 }
 
+.receipt-paper::before,
+.receipt-paper::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: radial-gradient(circle at 8px 8px, #fff 7px, transparent 7.5px) 0 0 / 16px 16px repeat-x;
+  pointer-events: none;
+}
+
+.receipt-paper::before {
+  top: -7px;
+}
+
+.receipt-paper::after {
+  bottom: -7px;
+  transform: rotate(180deg);
+}
+
 @keyframes slide-up {
   from {
     transform: translateY(16px);

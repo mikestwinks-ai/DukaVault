@@ -18,17 +18,6 @@ import {
 import { ProductFormModal } from '../components/ProductFormModal';
 import { ProductImage } from '../components/ProductImage';
 
-const CATEGORIES: Array<'All' | ProductCategory> = [
-  'All',
-  'Footwear',
-  'Bags',
-  'Electronics',
-  'Skincare',
-  'Accessories',
-  'Apparel',
-  'Other',
-];
-
 interface InventoryViewProps {
   initialFilter?: string;
 }
@@ -36,6 +25,10 @@ interface InventoryViewProps {
 export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) => {
   const { state, adjustStock, showToast } = useStore();
   const { products, settings } = state;
+  const categories: Array<'All' | ProductCategory> = [
+    'All',
+    ...Array.from(new Set([...settings.categories, ...products.map((product) => product.category)])),
+  ];
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'All' | ProductCategory>('All');
@@ -146,7 +139,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
 
         {/* Category Rail */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat}
               type="button"

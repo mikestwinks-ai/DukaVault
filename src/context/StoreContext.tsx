@@ -3,6 +3,7 @@ import type { DukaVaultState, RepaymentMethod, Sale, ShopSettings } from '../typ
 import { createSeedData, DEFAULT_SETTINGS } from '../data/seed';
 import { loadStoreState, mutateStore, requestPersistentStorage } from '../db/storeRepository';
 import {
+  applyCategoryChange,
   applyCreditPayment,
   applyDeleteProduct,
   applySale,
@@ -13,6 +14,7 @@ import {
   type CompleteSaleInput,
   type ProductInput,
 } from '../domain/operations';
+import { notifyLowStock, reconcileCreditDueNotifications } from '../lib/localNotifications';
 import { useCloudSync } from '../hooks/useCloudSync';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useToasts } from '../hooks/useToasts';
@@ -40,6 +42,9 @@ interface StoreContextValue
     note?: string
   ) => Promise<boolean>;
   updateSettings: (patch: Partial<ShopSettings>) => Promise<boolean>;
+  addCategory: (name: string) => Promise<boolean>;
+  renameCategory: (from: string, to: string) => Promise<boolean>;
+  deleteCategory: (name: string) => Promise<boolean>;
   resetDemoData: () => Promise<void>;
 }
 
@@ -61,6 +66,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const toastApi = useToasts();
   const { showToast } = toastApi;
   const { isOnline } = useOnlineStatus(state.settings.simulateOffline);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    void reconcileCreditDueNotifications(state.credits, state.settings.creditDueNotifications).catch(
+      (error: unknown) => console.error('Could not update credit due notifications:', error)
+    );
+  }, [isHydrated, state.credits, state.settings.creditDueNotifications]);
 
   useEffect(() => {
     let active = true;
@@ -117,7 +129,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const saveProduct = async (input: ProductInput) => {
     const product = buildProduct(input);
-    const ok = await save((s) => applySaveProduct(s, product));
+    const ok = await save((s) =>
+      applySaveProduct(
+        {
+          ...s,
+          settings: {
+            ...s.settings,
+            categories: s.settings.categories.includes(product.category)
+              ? s.settings.categories
+              : [...s.settings.categories, product.category],
+          },
+        },
+        product
+      )
+    );
     if (ok) reportSaved(`Saved ${product.name}`, 'Saved locally · Queued for sync');
     return ok;
   };
@@ -141,6 +166,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     if (!ok) return null;
     const saved = sale as unknown as Sale;
+    if (state.settings.lowStockNotifications) {
+      const quantities = new Map<string, number>();
+      for (const item of saved.items) {
+        quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+      }
+      for (const [productId, soldQuantity] of quantities) {
+        const product = state.products.find((item) => item.id === productId);
+        if (
+          product &&
+          product.stock > product.lowStockThreshold &&
+          product.stock - soldQuantity <= product.lowStockThreshold
+        ) {
+          void notifyLowStock({ ...product, stock: product.stock - soldQuantity }).catch(
+            (error: unknown) => {
+              console.error('Could not schedule a low-stock notification:', error);
+              showToast('Sale saved, but the low-stock notification could not be scheduled.', 'amber');
+            }
+          );
+        }
+      }
+    }
     reportSaved(`Sale ${saved.receiptNo} saved & syncing`, `Sale ${saved.receiptNo} saved offline`);
     return saved;
   };
@@ -157,6 +203,48 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateSettings = (patch: Partial<ShopSettings>) => save((s) => applySettings(s, patch));
+
+  const addCategory = (name: string) =>
+    save((s) => {
+      const category = name.trim();
+      if (!category || s.settings.categories.some((item) => item.toLowerCase() === category.toLowerCase())) {
+        return s;
+      }
+      return applyCategoryChange(s, [...s.settings.categories, category]);
+    });
+
+  const renameCategory = (from: string, to: string) =>
+    save((s) => {
+      const target = to.trim();
+      if (
+        !target ||
+        s.settings.categories.some(
+          (item) => item !== from && item.toLowerCase() === target.toLowerCase()
+        )
+      ) {
+        return s;
+      }
+      return applyCategoryChange(
+        s,
+        s.settings.categories.map((item) => (item === from ? target : item)),
+        { from, to: target }
+      );
+    });
+
+  const deleteCategory = (name: string) =>
+    save((s) => {
+      const remaining = s.settings.categories.filter((item) => item !== name);
+      const fallback = remaining[0] ?? 'Uncategorized';
+      const products = s.products.map((product) =>
+        product.category === name
+          ? { ...product, category: fallback, updatedAt: new Date().toISOString() }
+          : product
+      );
+      return applyCategoryChange(
+        { ...s, products },
+        remaining.length ? remaining : [fallback]
+      );
+    });
 
   const resetDemoData = async () => {
     try {
@@ -195,6 +283,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         completeSale,
         recordCreditPayment,
         updateSettings,
+        addCategory,
+        renameCategory,
+        deleteCategory,
         resetDemoData,
       }}
     >

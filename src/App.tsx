@@ -8,6 +8,8 @@ import { QuickSaleView } from './pages/QuickSaleView';
 import { CreditBookView } from './pages/CreditBookView';
 import { CatalogView } from './pages/CatalogView';
 import { SettingsView } from './pages/SettingsView';
+import { SetupView } from './pages/SetupView';
+import { ReportsView } from './pages/ReportsView';
 import { ReceiptModal } from './components/ReceiptModal';
 import { ToastStack } from './components/Toast';
 import { AppHeader } from './components/layout/AppHeader';
@@ -15,17 +17,15 @@ import { BottomNav } from './components/layout/BottomNav';
 import { Sidebar } from './components/layout/Sidebar';
 
 const DukaVaultShell: React.FC = () => {
-  const { isHydrated, loadError } = useStore();
-  const [isShopRoute, setIsShopRoute] = useState(
-    () => typeof window !== 'undefined' && window.location.pathname === '/shop'
-  );
+  const { state, isHydrated, loadError } = useStore();
+  const [shopRoute, setShopRoute] = useState(() => parseShopRoute());
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [inventoryFilter, setInventoryFilter] = useState<string | undefined>(undefined);
   const [activeReceipt, setActiveReceipt] = useState<Sale | null>(null);
 
   useEffect(() => {
     const handlePop = () => {
-      setIsShopRoute(window.location.pathname === '/shop');
+      setShopRoute(parseShopRoute());
     };
     window.addEventListener('popstate', handlePop);
     return () => window.removeEventListener('popstate', handlePop);
@@ -43,7 +43,7 @@ const DukaVaultShell: React.FC = () => {
 
   const exitShopRoute = () => {
     window.history.pushState({}, '', '/');
-    setIsShopRoute(false);
+    setShopRoute({ isShopRoute: false, merchantId: null });
     setActiveTab('dashboard');
   };
 
@@ -58,15 +58,20 @@ const DukaVaultShell: React.FC = () => {
     );
   }
 
-  // Standalone read-only customer storefront at /shop
-  if (isShopRoute) {
+  if (shopRoute.isShopRoute) {
     return (
       <>
-        <CatalogView standalone onExitStandalone={exitShopRoute} />
+        <CatalogView
+          standalone
+          merchantId={shopRoute.merchantId ?? undefined}
+          onExitStandalone={exitShopRoute}
+        />
         <ToastStack />
       </>
     );
   }
+
+  if (!state.settings.onboardingCompleted) return <SetupView />;
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-slate-100 flex">
@@ -92,6 +97,7 @@ const DukaVaultShell: React.FC = () => {
           )}
           {activeTab === 'credit' && <CreditBookView />}
           {activeTab === 'catalog' && <CatalogView />}
+          {activeTab === 'reports' && <ReportsView />}
           {activeTab === 'settings' && <SettingsView />}
         </main>
       </div>
@@ -113,4 +119,14 @@ export default function App() {
       <DukaVaultShell />
     </StoreProvider>
   );
+}
+
+function parseShopRoute(): { isShopRoute: boolean; merchantId: string | null } {
+  if (typeof window === 'undefined') return { isShopRoute: false, merchantId: null };
+  const match = window.location.pathname.match(/^\/shop(?:\/([^/]+))?\/?$/);
+  if (!match) return { isShopRoute: false, merchantId: null };
+  return {
+    isShopRoute: true,
+    merchantId: match[1] ? decodeURIComponent(match[1]) : null,
+  };
 }

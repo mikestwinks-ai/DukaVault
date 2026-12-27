@@ -93,7 +93,9 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
   return `https://wa.me/${normalized}?text=${encoded}`;
 }
 
-export function getAvailabilityLabel(product: Product): string {
+export function getAvailabilityLabel(
+  product: Pick<Product, 'stock' | 'lowStockThreshold'>
+): string {
   if (product.stock <= 0) return 'Sold Out';
   if (product.stock <= product.lowStockThreshold) {
     return product.stock === 1 ? 'Only 1 Left' : `Only ${product.stock} Left`;
@@ -157,7 +159,10 @@ export function createCreditReminderText(
   ].join('\n');
 }
 
-export function createCatalogOrderText(product: Product, settings: ShopSettings): string {
+export function createCatalogOrderText(
+  product: Pick<Product, 'name' | 'sellingPrice'>,
+  settings: ShopSettings
+): string {
   return `Hi ${settings.shopName}, I would like to order: ${product.name} (${formatUGX(product.sellingPrice)}). Is it available for pickup or delivery?`;
 }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   MessageCircle,
   MapPin,
@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import { openExternalLink, publicShopUrl } from '../lib/external';
 import { useStore } from '../context/StoreContext';
-import type { ProductCategory } from '../types/store';
+import type { Product, ProductCategory, ShopSettings } from '../types/store';
+import { fetchPublicShop, type PublicShopCatalog } from '../lib/publicShops';
 import {
   buildWhatsAppUrl,
   copyToClipboard,
@@ -22,24 +23,75 @@ import { ProductImage } from '../components/ProductImage';
 
 interface CatalogViewProps {
   standalone?: boolean;
+  merchantId?: string;
   onExitStandalone?: () => void;
 }
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   standalone = false,
+  merchantId,
   onExitStandalone,
 }) => {
-  const { state, showToast } = useStore();
-  const { products, settings } = state;
+  const { state, showToast, authUser } = useStore();
+  const [publicCatalog, setPublicCatalog] = useState<PublicShopCatalog | null>(null);
+  const [publicCatalogLoading, setPublicCatalogLoading] = useState(Boolean(merchantId));
+  const [publicCatalogError, setPublicCatalogError] = useState<string | null>(null);
+  const products: Array<Pick<
+    Product,
+    'id' | 'sku' | 'name' | 'category' | 'sellingPrice' | 'stock' | 'lowStockThreshold' | 'imageUrl' | 'description'
+  >> = publicCatalog?.products ?? (
+    standalone && merchantId ? [] : state.products
+  );
+  const settings: ShopSettings = publicCatalog
+    ? {
+        ...state.settings,
+        shopName: publicCatalog.shopName,
+        location: publicCatalog.location,
+        tagline: publicCatalog.tagline,
+        whatsappNumber: publicCatalog.whatsappNumber,
+        categories: publicCatalog.categories,
+      }
+    : state.settings;
+
+  useEffect(() => {
+    if (!merchantId) {
+      setPublicCatalogLoading(false);
+      return;
+    }
+    let active = true;
+    setPublicCatalogLoading(true);
+    setPublicCatalogError(null);
+    fetchPublicShop(merchantId)
+      .then((catalog) => {
+        if (!active) return;
+        setPublicCatalog(catalog);
+        if (!catalog) setPublicCatalogError('This public shop could not be found.');
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setPublicCatalogError(
+          error instanceof Error ? error.message : 'Could not load this public catalog.'
+        );
+      })
+      .finally(() => {
+        if (active) setPublicCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [merchantId]);
 
   const [category, setCategory] = useState<'All' | ProductCategory>('All');
   const [query, setQuery] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
 
   const categories = useMemo(() => {
-    const present = new Set<ProductCategory>(products.map((p) => p.category));
+    const present = new Set<ProductCategory>([
+      ...settings.categories,
+      ...products.map((product) => product.category),
+    ]);
     return ['All' as const, ...Array.from(present)];
-  }, [products]);
+  }, [products, settings.categories]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -58,16 +110,42 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const inStockCount = products.filter((p) => p.stock > 0).length;
 
+  if (standalone && merchantId && publicCatalogLoading) {
+    return <div className="min-h-screen bg-[#0F172A] p-8 text-center text-slate-300">Loading public shop...</div>;
+  }
+  if (standalone && merchantId && publicCatalogError) {
+    return (
+      <div className="min-h-screen bg-[#0F172A] p-8 flex flex-col items-center justify-center gap-3 text-center">
+        <p className="text-lg font-bold text-slate-100">{publicCatalogError}</p>
+        {onExitStandalone && (
+          <button type="button" onClick={onExitStandalone} className="text-sm text-emerald-300">
+            Return to DukaVault
+          </button>
+        )}
+      </div>
+    );
+  }
+
   const handleCopyShopLink = async () => {
-    const url = publicShopUrl();
+    const url = publicShopUrl(settings.publicShopSlug);
     if (!url) {
-      showToast('No public web address is set up for this app yet', 'amber');
+      showToast(
+        settings.publicShopSlug
+          ? 'Set VITE_PUBLIC_WEB_URL in the native build configuration first.'
+          : 'Set a public shop slug in Settings first.',
+        'amber'
+      );
       return;
     }
     const ok = await copyToClipboard(url);
     if (ok) {
       setCopiedLink(true);
-      showToast('Public catalog link copied (/shop)', 'emerald');
+      showToast(
+        authUser
+          ? 'Public catalog link copied.'
+          : 'Link copied. Link an account online to publish the public catalog.',
+        authUser ? 'emerald' : 'amber'
+      );
       window.setTimeout(() => setCopiedLink(false), 2200);
     }
   };
@@ -106,25 +184,25 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     {copiedLink ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copied /shop</span>
+                        <span>Copied link</span>
                       </>
                     ) : (
                       <>
                         <Link2 className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copy /shop Link</span>
+                        <span>Copy Shop Link</span>
                       </>
                     )}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      window.history.pushState({}, '', '/shop');
+                      window.history.pushState({}, '', `/shop/${encodeURIComponent(settings.publicShopSlug)}`);
                       window.dispatchEvent(new PopStateEvent('popstate'));
                     }}
                     className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-semibold text-emerald-300 transition-colors cursor-pointer"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Preview /shop</span>
+                    <span>Preview shop</span>
                   </button>
                 </>
               )}
